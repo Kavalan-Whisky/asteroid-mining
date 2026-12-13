@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小行星採礦：Δv 與價值模擬</title>
+<style>
+:root{--bg:#0b1020;--card:#151c33;--card2:#1b2440;--ink:#e8ecf8;--mut:#9aa7c7;--acc:#ffb454;--acc2:#57c7ff;--good:#5ee08a;--bad:#ff7a7a;--line:#2a3560}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}
+h1{margin:0 0 6px;font-size:1.55rem}
+.sub{color:var(--mut);margin:0}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h2{margin:0 0 10px;font-size:1.05rem;color:var(--acc)}
+.grid{display:grid;gap:14px}
+@media(min-width:820px){.grid.two{grid-template-columns:1fr 1fr}.grid.ctl{grid-template-columns:1fr 1fr}}
+.ctl{margin:0 0 12px}
+.ctl label{display:flex;justify-content:space-between;gap:8px;font-size:.92rem;margin-bottom:4px}
+.ctl label b{color:var(--acc2);font-variant-numeric:tabular-nums;text-align:right}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select{width:100%;padding:8px;border-radius:8px;background:var(--card2);color:var(--ink);border:1px solid var(--line)}
+.seg{display:flex;gap:8px;flex-wrap:wrap}
+.seg button{flex:1;min-width:96px;padding:9px 6px;border-radius:9px;border:1px solid var(--line);background:var(--card2);color:var(--ink);cursor:pointer;font-size:.92rem}
+.seg button.on{background:var(--acc);color:#1a1206;font-weight:700;border-color:var(--acc)}
+.reads{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.read{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.read .k{font-size:.8rem;color:var(--mut)}
+.read .v{font-size:1.18rem;font-weight:700;font-variant-numeric:tabular-nums}
+.read .u{font-size:.78rem;color:var(--mut)}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+canvas{width:100%;height:auto;display:block;background:#0e1430;border:1px solid var(--line);border-radius:10px;touch-action:manipulation}
+table{width:100%;border-collapse:collapse;font-size:.88rem}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+tr[data-sample]{cursor:pointer}
+tr[data-sample]:hover td{background:var(--card2)}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--card2);border:1px solid var(--line);font-size:.78rem;color:var(--acc2)}
+.note{color:var(--mut);font-size:.88rem}
+.warn{border-left:4px solid var(--acc);padding:8px 12px;background:rgba(255,180,84,.08);border-radius:0 10px 10px 0;font-size:.9rem}
+footer{max-width:1080px;margin:auto;padding:0 16px 34px;color:var(--mut);font-size:.85rem}
+code{color:var(--acc2)}
+</style>
+</head>
+<body>
+<header>
+<h1>⛏️ 小行星採礦：Δv 與價值模擬</h1>
+<p class="sub">近地小行星分類、從低地球軌道（LEO）出發的速度增量（Δv）、火箭方程式與任務投資報酬沙盒。所有金額與資源價值皆為<strong>推測性估計</strong>，僅供教學探索。</p>
+</header>
+<main>
+<section class="card">
+<h2>1. 目標天體</h2>
+<div class="seg" id="typeSeg" role="group" aria-label="小行星類型">
+<button data-type="C" class="on">C 型 碳質<br><small>含水礦物</small></button>
+<button data-type="S">S 型 石質<br><small>矽酸鹽＋金屬</small></button>
+<button data-type="M">M 型 金屬質<br><small>鐵鎳＋鉑族</small></button>
+</div>
+<p class="note" id="typeNote"></p>
+<div class="grid ctl">
+<div>
+<div class="ctl"><label>直徑 <b id="diamVal"></b></label><input type="range" id="diam" min="1.3" max="5.35" step="0.01" value="2.69"></div>
+<div class="ctl"><label>半長軸 a <b id="aVal"></b></label><input type="range" id="a" min="0.7" max="3.2" step="0.001" value="1.126"></div>
+<div class="ctl"><label>離心率 e <b id="eVal"></b></label><input type="range" id="e" min="0" max="0.8" step="0.001" value="0.203"></div>
+<div class="ctl"><label>軌道傾角 i <b id="iVal"></b></label><input type="range" id="i" min="0" max="40" step="0.1" value="6"></div>
+</div>
+<div>
+<div class="ctl"><label>範例天體（點選載入，軌道根數為近似公開值）</label>
+<select id="sampleSel"><option value="">— 自訂參數 —</option></select></div>
+<p class="note">分類：<span class="tag" id="classTag">—</span></p>
+<p class="note" id="orbitNote"></p>
+<div class="reads">
+<div class="read"><div class="k">天體質量（球體近似）</div><div class="v" id="rMass">—</div><div class="u">kg</div></div>
+<div class="read"><div class="k">可萃取資源（推測）</div><div class="v" id="rResource">—</div><div class="u">kg</div></div>
+<div class="read"><div class="k">整顆名目價值（推測）</div><div class="v" id="rWholeValue">—</div><div class="u">美元，見下方警告</div></div>
+</div>
+</div>
+</div>
+<div class="warn">⚠️「整顆價值」是把全部資源乘上今日單價的名目數字，屬<strong>推測性估計</strong>：真實市場無法吸收如此大量的供給，價格必然崩跌，且開採／運回成本未扣除。此數字僅用於跨天體的數量級比較。</div>
+</section>
+
+<section class="card">
+<h2>2. Δv 預算（Hohmann 轉移＋平面變換簡化模型）</h2>
+<div class="reads">
+<div class="read"><div class="k">LEO 出發 Δv（含逃逸）</div><div class="v" id="rDvDep">—</div><div class="u">km/s</div></div>
+<div class="read"><div class="k">抵達交會 Δv</div><div class="v" id="rDvArr">—</div><div class="u">km/s</div></div>
+<div class="read"><div class="k">返航出發 Δv</div><div class="v" id="rDvRet">—</div><div class="u">km/s</div></div>
+<div class="read"><div class="k">地球捕獲 Δv</div><div class="v" id="rDvCap">—</div><div class="u">km/s（大氣煞車＝0）</div></div>
+<div class="read"><div class="k">全程推進 Δv</div><div class="v" id="rDvTotal">—</div><div class="u">km/s</div></div>
+<div class="read"><div class="k">單程轉移時間</div><div class="v" id="rTransfer">—</div><div class="u">天（Hohmann 半週期）</div></div>
+</div>
+<div class="ctl" style="margin-top:12px"><label>地球返回方式</label>
+<div class="seg" id="aeroSeg">
+<button data-aero="1" class="on">大氣煞車（aerobrake）</button>
+<button data-aero="0">推進捕獲回 LEO</button>
+</div></div>
+<p class="note">模型說明：目標軌道近似為半徑 a 的圓軌道；轉移為 Hohmann 橢圓（半長軸 (1+a)/2 AU），平面變換以速度向量差一次計入，屬<strong>偏保守的上界估計</strong>——最佳化軌跡（借力、電推進、低能量轉移）通常可更低。離心率 e 僅用於分類與近日／遠日點顯示，不進入 Δv 計算，此為明示的簡化。</p>
+</section>
+
+<section class="card">
+<h2>3. 任務與 ROI 沙盒（推測）</h2>
+<div class="grid ctl">
+<div>
+<div class="ctl"><label>太空船乾質量 <b id="dryVal"></b></label><input type="range" id="dry" min="500" max="50000" step="100" value="5000"></div>
+<div class="ctl"><label>引擎比衝 Isp <b id="ispVal"></b></label><input type="range" id="isp" min="200" max="4000" step="10" value="450"></div>
+<div class="ctl"><label>返航貨艙上限 <b id="cargoCapVal"></b></label><input type="range" id="cargoCap" min="2" max="6" step="0.01" value="4.3"></div>
+<div class="ctl"><label>開採速率 <b id="rateVal"></b></label><input type="range" id="rate" min="1" max="5000" step="1" value="500"></div>
+<div class="ctl"><label>停留開採天數 <b id="daysVal"></b></label><input type="range" id="days" min="30" max="1500" step="10" value="400"></div>
+</div>
+<div>
+<div class="ctl"><label>LEO 發射成本 <b id="launchVal"></b></label><input type="range" id="launch" min="2" max="4" step="0.01" value="3.3"></div>
+<div class="ctl"><label>資源售價（推測）<b id="priceVal"></b></label><input type="range" id="price" min="1" max="5" step="0.01" value="2.9"></div>
+<div class="ctl"><label>萃取效率 <b id="effVal"></b></label><input type="range" id="eff" min="0.05" max="1" step="0.01" value="0.5"></div>
+<div class="ctl"><label>任務營運固定成本 <b id="opsVal"></b></label><input type="range" id="ops" min="0" max="2000" step="10" value="300"></div>
+<div class="ctl"><label>年折現率 <b id="discVal"></b></label><input type="range" id="disc" min="0" max="0.25" step="0.005" value="0.08"></div>
+</div>
+</div>
+<div class="reads">
+<div class="read"><div class="k">LEO 初始總質量</div><div class="v" id="rInitMass">—</div><div class="u">kg（含全部推進劑）</div></div>
+<div class="read"><div class="k">推進劑質量</div><div class="v" id="rProp">—</div><div class="u">kg（火箭方程式）</div></div>
+<div class="read"><div class="k">實際運回貨物</div><div class="v" id="rCargo">—</div><div class="u">kg（受貨艙／速率／資源上限）</div></div>
+<div class="read"><div class="k">任務總成本</div><div class="v" id="rCost">—</div><div class="u">美元（發射＋營運）</div></div>
+<div class="read"><div class="k">收入現值 NPV</div><div class="v" id="rNpv">—</div><div class="u">美元（依任務年數折現）</div></div>
+<div class="read"><div class="k">投資報酬率 ROI</div><div class="v" id="rRoi">—</div><div class="u">（NPV−成本）／成本</div></div>
+<div class="read"><div class="k">損益平衡售價</div><div class="v" id="rBreakeven">—</div><div class="u">美元／kg</div></div>
+<div class="read"><div class="k">任務總年數</div><div class="v" id="rYears">—</div><div class="u">年（往返＋開採）</div></div>
+</div>
+<p class="note">推進劑以兩段式火箭方程式計算：返航推進劑須由去程一併攜帶。售價、發射成本與營運成本皆為<strong>推測性情境參數</strong>，非市場報價；太空中的水價尤其取決於「省下多少地球發射成本」的假設。</p>
+</section>
+
+<section class="card">
+<h2>4. 範例天體：Δv vs 名目價值（點圖或表格載入）</h2>
+<canvas id="chart" width="960" height="520" aria-label="Δv 與價值散佈圖"></canvas>
+<div style="overflow-x:auto;margin-top:10px"><table id="sampleTable">
+<thead><tr><th>天體</th><th>類型</th><th>分類</th><th>a (AU)</th><th>直徑</th><th>全程 Δv (km/s)</th><th>名目價值（推測）</th></tr></thead>
+<tbody></tbody></table></div>
+<p class="note">範例天體軌道根數與直徑為近似公開值，僅供教學比較；價值以各類型預設資源比例與推測售價計算。左上（低 Δv、高價值）通常被視為較具吸引力的目標，但真實評估還需光譜、含水量實測與發射窗口分析。</p>
+</section>
+
+<section class="card">
+<h2>數學筆記</h2>
+<p class="note">
+LEO 圓軌道速度 <code>v=√(μ/r)</code>（μ=398600 km³/s²，r=6778 km）≈ 7.67 km/s；逃逸速度 √2·v ≈ 10.85 km/s。
+出發 Δv = <code>√(v_esc²+v∞²) − v_LEO</code>。日心轉移用 vis-viva 方程 <code>v=29.78·√(2/r − 1/a_t)</code> km/s（r、a_t 以 AU 計），
+v∞ 為轉移速度與地球／目標速度的向量差（含傾角）。轉移時間為轉移橢圓半週期 <code>½·a_t^1.5</code> 年（克卜勒第三定律）。
+火箭方程式 <code>m₀/m_f = exp(Δv/(g₀·Isp))</code>。近地天體分類依近日點 q=a(1−e) 與遠日點 Q=a(1+e)：
+Atira（Q&lt;0.983 AU）、Aten（a&lt;1 AU）、Apollo（q≤1.017 AU）、Amor（1.017&lt;q&lt;1.3 AU）。
+</p>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明</strong>：本頁為非營利教育用途的教學模擬，所有資源含量、售價、成本與 ROI 皆為推測性估計與簡化模型（圓軌道近似、Hohmann 轉移、球體天體、固定單價），不構成投資建議、任務規劃或任何商業承諾。真實小行星採礦尚無商業先例，技術與法規風險極高。</p>
+</footer>
+<script>
+"use strict";
+/* ---------- 物理常數與核心數學 ---------- */
+var MU_EARTH=398600.4418;      // km^3/s^2
+var R_LEO=6778;                // km（約 400 km 高度）
+var V_LEO=Math.sqrt(MU_EARTH/R_LEO);   // ~7.67 km/s
+var V_ESC=Math.sqrt(2)*V_LEO;          // ~10.85 km/s
+var V_EARTH=29.78;             // km/s，地球平均軌道速度
+var G0=9.80665;                // m/s^2
+
+var TYPES={
+ C:{name:"C 型 碳質",density:1400,frac:0.10,price:800,resource:"水（太空中使用）",
+    note:"C 型碳質小行星密度低、含水礦物與有機物；預設資源為質量 10% 的水，推測售價以「省下的地球發射成本」估計。"},
+ S:{name:"S 型 石質",density:2700,frac:0.02,price:500,resource:"鐵鎳金屬＋少量水",
+    note:"S 型石質小行星以矽酸鹽為主、含鐵鎳金屬；預設可售資源 2%，推測售價為混合估計。"},
+ M:{name:"M 型 金屬質",density:4500,frac:0.01,price:5000,resource:"鐵鎳＋鉑族金屬",
+    note:"M 型金屬質小行星被推測為分化天體的金屬核心碎片；預設可售資源 1%（含微量鉑族金屬），推測售價為混合估計，實際含量未經實測確認。"}
+};
+
+/* 範例天體：軌道根數與直徑為近似公開值（教學用） */
+var SAMPLES=[
+ {name:"101955 Bennu",type:"C",a:1.126,e:0.203,i:6.0,diam:490},
+ {name:"162173 Ryugu",type:"C",a:1.189,e:0.190,i:5.9,diam:900},
+ {name:"25143 Itokawa",type:"S",a:1.324,e:0.280,i:1.6,diam:330},
+ {name:"99942 Apophis",type:"S",a:0.922,e:0.191,i:3.3,diam:370},
+ {name:"433 Eros",type:"S",a:1.458,e:0.223,i:10.8,diam:16840},
+ {name:"4660 Nereus",type:"S",a:1.489,e:0.360,i:1.4,diam:330},
+ {name:"65803 Didymos",type:"S",a:1.644,e:0.384,i:3.4,diam:780},
+ {name:"3554 Amun",type:"M",a:1.004,e:0.280,i:23.4,diam:2500},
+ {name:"16 Psyche",type:"M",a:2.920,e:0.134,i:3.1,diam:222000},
+ {name:"1036 Ganymed",type:"S",a:2.662,e:0.534,i:26.7,diam:38000}
+];
+
+function classify(a,e){
+ var q=a*(1-e),Q=a*(1+e);
+ if(Q<0.983)return"Atira";
+ if(a<1)return"Aten";
+ if(q<=1.017)return"Apollo";
+ if(q<1.3)return"Amor";
+ return"非近地天體";
+}
+/* Hohmann 轉移：1 AU -> a AU，傾角 i 度；回傳 v∞ 向量差大小與轉移時間 */
+function hohmann(a,iDeg){
+ var at=(1+a)/2, ci=Math.cos(iDeg*Math.PI/180);
+ var vDep=V_EARTH*Math.sqrt(2-1/at);              // 轉移橢圓在 1 AU 的速度
+ var vArr=V_EARTH*Math.sqrt(Math.max(0,2/a-1/at));// 轉移橢圓在 a AU 的速度
+ var vAst=V_EARTH/Math.sqrt(a);                   // 目標圓軌道速度
+ var vinfDep=Math.sqrt(vDep*vDep+V_EARTH*V_EARTH-2*vDep*V_EARTH*ci);
+ var vinfArr=Math.sqrt(vArr*vArr+vAst*vAst-2*vArr*vAst*ci);
+ return{at:at,vDep:vDep,vArr:vArr,vAst:vAst,vinfDep:vinfDep,vinfArr:vinfArr,
+        transferYears:0.5*Math.pow(at,1.5)};
+}
+function departureDv(vinf){return Math.sqrt(V_ESC*V_ESC+vinf*vinf)-V_LEO;}
+function captureDv(vinf){return Math.sqrt(V_ESC*V_ESC+vinf*vinf)-V_LEO;}
+function missionDv(a,iDeg,aerobrake){
+ var h=hohmann(a,iDeg);
+ var dep=departureDv(h.vinfDep), arr=h.vinfArr, ret=h.vinfArr;
+ var cap=aerobrake?0:captureDv(h.vinfArr);
+ return{dep:dep,arr:arr,ret:ret,cap:cap,total:dep+arr+ret+cap,
+        out:dep+arr,back:ret+cap,transferYears:h.transferYears,hohmann:h};
+}
+function asteroidMass(diamM,density){var r=diamM/2;return 4/3*Math.PI*r*r*r*density;}
+function massRatio(dvKmS,isp){return Math.exp(dvKmS*1000/(G0*isp));}
+/* 兩段式：返航推進劑由去程攜帶。dry=船乾質量，cargo=運回貨物質量 */
+function rocketMasses(dry,cargo,dvOut,dvBack,isp){
+ var rBack=massRatio(dvBack,isp), rOut=massRatio(dvOut,isp);
+ var backInitial=(dry+cargo)*rBack;          // 離開小行星時總質量
+ var backProp=backInitial-(dry+cargo);
+ var arriveMass=dry+backProp;                // 抵達小行星、開採前質量
+ var initial=arriveMass*rOut;                // LEO 初始總質量
+ var outProp=initial-arriveMass;
+ return{initial:initial,propellant:outProp+backProp,outProp:outProp,backProp:backProp};
+}
+function roiCalc(o){
+ var extractable=o.mass*o.frac*o.eff;
+ var cargo=Math.min(o.cargoCap,extractable,o.rate*o.days);
+ var dv=missionDv(o.a,o.i,o.aerobrake);
+ var rm=rocketMasses(o.dry,cargo,dv.out,dv.back,o.isp);
+ var launchCost=rm.initial*o.launchPerKg;
+ var cost=launchCost+o.opsCost;
+ var years=2*dv.transferYears+o.days/365.25;
+ var revenue=cargo*o.price;
+ var npv=revenue/Math.pow(1+o.discount,years);
+ return{cargo:cargo,extractable:extractable,dv:dv,rocket:rm,launchCost:launchCost,
+        cost:cost,years:years,revenue:revenue,npv:npv,
+        roi:cost>0?(npv-cost)/cost:0,
+        breakeven:cargo>0?cost*Math.pow(1+o.discount,years)/cargo:Infinity,
+        wholeValue:o.mass*o.frac*o.price};
+}
+
+/* ---------- 狀態與 UI ---------- */
+var state={type:"C",diam:490,a:1.126,e:0.203,i:6,aerobrake:true,
+ dry:5000,isp:450,cargoCap:20000,rate:500,days:400,
+ launchPerKg:2000,price:800,eff:0.5,opsCost:3e8,discount:0.08,sample:"101955 Bennu"};
+var $=function(id){return document.getElementById(id);};
+function fmt(x,d){if(!isFinite(x))return"∞";return x.toLocaleString("en-US",{maximumFractionDigits:d==null?2:d,minimumFractionDigits:0});}
+function sci(x){if(x===0)return"0";var e=Math.floor(Math.log10(Math.abs(x)));
+ if(e>=-3&&e<6)return fmt(x,e<0?3:0);
+ return (x/Math.pow(10,e)).toFixed(2)+"×10"+sup(e);}
+function sup(n){var m={"-":"⁻","0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹"};
+ return String(n).split("").map(function(c){return m[c];}).join("");}
+function money(x){var s=x<0?"−$":"$";x=Math.abs(x);
+ if(x>=1e12)return s+fmt(x/1e12,2)+" 兆";if(x>=1e8)return s+fmt(x/1e8,2)+" 億";
+ if(x>=1e4)return s+fmt(x/1e4,1)+" 萬";return s+fmt(x,0);}
+
+function currentCalc(){
+ var t=TYPES[state.type], mass=asteroidMass(state.diam,t.density);
+ return roiCalc({mass:mass,frac:t.frac,eff:state.eff,cargoCap:state.cargoCap,
+  rate:state.rate,days:state.days,a:state.a,i:state.i,aerobrake:state.aerobrake,
+  dry:state.dry,isp:state.isp,launchPerKg:state.launchPerKg,price:state.price,
+  opsCost:state.opsCost,discount:state.discount});
+}
+function sampleCalc(s){
+ var t=TYPES[s.type],mass=asteroidMass(s.diam,t.density);
+ var dv=missionDv(s.a,s.i,true);
+ return{dv:dv.total,value:mass*t.frac*t.price,cls:classify(s.a,s.e)};
+}
+
+function render(){
+ var t=TYPES[state.type],mass=asteroidMass(state.diam,t.density),r=currentCalc();
+ $("typeNote").textContent=t.note+" 預設密度 "+fmt(t.density,0)+" kg/m³，資源："+t.resource+"。";
+ $("diamVal").textContent=state.diam>=1000?fmt(state.diam/1000,2)+" km":fmt(state.diam,0)+" m";
+ $("aVal").textContent=fmt(state.a,3)+" AU";$("eVal").textContent=fmt(state.e,3);
+ $("iVal").textContent=fmt(state.i,1)+"°";
+ var q=state.a*(1-state.e),Q=state.a*(1+state.e);
+ $("classTag").textContent=classify(state.a,state.e);
+ $("orbitNote").textContent="近日點 q = "+fmt(q,3)+" AU，遠日點 Q = "+fmt(Q,3)+" AU；軌道週期 ≈ "+fmt(Math.pow(state.a,1.5),2)+" 年（克卜勒第三定律）。";
+ $("rMass").textContent=sci(mass);
+ $("rResource").textContent=sci(r.extractable);
+ $("rWholeValue").textContent=money(r.wholeValue);
+ $("rDvDep").textContent=fmt(r.dv.dep,2);$("rDvArr").textContent=fmt(r.dv.arr,2);
+ $("rDvRet").textContent=fmt(r.dv.ret,2);$("rDvCap").textContent=fmt(r.dv.cap,2);
+ $("rDvTotal").textContent=fmt(r.dv.total,2);
+ $("rTransfer").textContent=fmt(r.dv.transferYears*365.25,0);
+ $("dryVal").textContent=fmt(state.dry,0)+" kg";
+ $("ispVal").textContent=fmt(state.isp,0)+" s"+(state.isp>=1000?"（電推進）":"（化學推進）");
+ $("cargoCapVal").textContent=sci(state.cargoCap)+" kg";
+ $("rateVal").textContent=fmt(state.rate,0)+" kg/天";
+ $("daysVal").textContent=fmt(state.days,0)+" 天";
+ $("launchVal").textContent="$"+fmt(state.launchPerKg,0)+"/kg";
+ $("priceVal").textContent="$"+fmt(state.price,0)+"/kg";
+ $("effVal").textContent=fmt(state.eff*100,0)+"%";
+ $("opsVal").textContent=money(state.opsCost);
+ $("discVal").textContent=fmt(state.discount*100,1)+"%";
+ $("rInitMass").textContent=sci(r.rocket.initial);
+ $("rProp").textContent=sci(r.rocket.propellant);
+ $("rCargo").textContent=sci(r.cargo);
+ $("rCost").textContent=money(r.cost);
+ $("rNpv").textContent=money(r.npv);
+ var roiEl=$("rRoi");roiEl.textContent=(r.roi>=0?"+":"")+fmt(r.roi*100,1)+"%";
+ roiEl.className="v "+(r.roi>=0?"pos":"neg");
+ $("rBreakeven").textContent=isFinite(r.breakeven)?"$"+fmt(r.breakeven,0):"∞（無貨物）";
+ $("rYears").textContent=fmt(r.years,2);
+ drawChart(r);
+}
+
+var chartPts=[];
+function drawChart(cur){
+ var cv=$("chart"),ctx=cv.getContext("2d");if(!ctx)return;
+ var W=cv.width,H=cv.height,padL=86,padR=24,padT=26,padB=52;
+ ctx.clearRect(0,0,W,H);
+ var pts=SAMPLES.map(function(s){var c=sampleCalc(s);return{name:s.name,x:c.dv,y:Math.log10(Math.max(1,c.value))};});
+ var cx=cur.dv.total,cy=Math.log10(Math.max(1,cur.wholeValue));
+ var xMax=Math.max(16,cx*1.1),yMin=8,yMax=Math.max(22,cy+0.6);
+ pts.forEach(function(p){yMax=Math.max(yMax,p.y+0.6);yMin=Math.min(yMin,Math.floor(p.y));});
+ function X(v){return padL+(W-padL-padR)*v/xMax;}
+ function Y(v){return H-padB-(H-padT-padB)*(v-yMin)/(yMax-yMin);}
+ ctx.strokeStyle="#2a3560";ctx.fillStyle="#9aa7c7";ctx.font="15px system-ui";ctx.lineWidth=1;
+ for(var gx=0;gx<=xMax;gx+=4){ctx.beginPath();ctx.moveTo(X(gx),padT);ctx.lineTo(X(gx),H-padB);ctx.stroke();
+  ctx.textAlign="center";ctx.fillText(gx,X(gx),H-padB+22);}
+ for(var gy=Math.ceil(yMin);gy<=yMax;gy+=4){ctx.beginPath();ctx.moveTo(padL,Y(gy));ctx.lineTo(W-padR,Y(gy));ctx.stroke();
+  ctx.textAlign="right";ctx.fillText("$10"+sup(gy),padL-8,Y(gy)+5);}
+ ctx.textAlign="center";ctx.fillStyle="#e8ecf8";
+ ctx.fillText("全程推進 Δv（km/s，大氣煞車）",W/2,H-8);
+ ctx.save();ctx.translate(20,H/2);ctx.rotate(-Math.PI/2);
+ ctx.fillText("整顆名目價值（推測，對數）",0,0);ctx.restore();
+ chartPts=[];
+ pts.forEach(function(p){
+  var px=X(p.x),py=Y(p.y);chartPts.push({name:p.name,px:px,py:py});
+  ctx.beginPath();ctx.arc(px,py,7,0,7);ctx.fillStyle="#57c7ff";ctx.fill();
+  ctx.fillStyle="#e8ecf8";ctx.textAlign="left";ctx.font="14px system-ui";
+  ctx.fillText(p.name.replace(/^\d+ /,""),px+11,py+5);});
+ ctx.beginPath();ctx.arc(X(cx),Y(cy),10,0,7);ctx.strokeStyle="#ffb454";ctx.lineWidth=3;ctx.stroke();
+ ctx.fillStyle="#ffb454";ctx.textAlign="left";ctx.font="bold 15px system-ui";
+ ctx.fillText("目前目標",X(cx)+14,Y(cy)-10);
+}
+
+function applySample(name){
+ var s=null;SAMPLES.forEach(function(x){if(x.name===name)s=x;});
+ if(!s)return;
+ state.sample=name;state.type=s.type;state.diam=s.diam;state.a=s.a;state.e=s.e;state.i=s.i;
+ state.price=TYPES[s.type].price;
+ syncControls();render();
+}
+function syncControls(){
+ $("diam").value=Math.log10(state.diam);$("a").value=state.a;$("e").value=state.e;$("i").value=state.i;
+ $("dry").value=state.dry;$("isp").value=state.isp;$("cargoCap").value=Math.log10(state.cargoCap);
+ $("rate").value=state.rate;$("days").value=state.days;
+ $("launch").value=Math.log10(state.launchPerKg);$("price").value=Math.log10(state.price);
+ $("eff").value=state.eff;$("ops").value=state.opsCost/1e6;$("disc").value=state.discount;
+ $("sampleSel").value=state.sample||"";
+ document.querySelectorAll("#typeSeg button").forEach(function(b){
+  b.classList.toggle("on",b.dataset.type===state.type);});
+ document.querySelectorAll("#aeroSeg button").forEach(function(b){
+  b.classList.toggle("on",(b.dataset.aero==="1")===state.aerobrake);});
+}
+function markCustom(){state.sample="";$("sampleSel").value="";}
+
+function init(){
+ var sel=$("sampleSel"),tb=document.querySelector("#sampleTable tbody");
+ SAMPLES.forEach(function(s){
+  var o=document.createElement("option");o.value=s.name;o.textContent=s.name;sel.appendChild(o);
+  var c=sampleCalc(s),tr=document.createElement("tr");tr.dataset.sample=s.name;
+  tr.innerHTML="<td>"+s.name+"</td><td>"+s.type+"</td><td>"+c.cls+"</td><td>"+fmt(s.a,3)+
+   "</td><td>"+(s.diam>=1000?fmt(s.diam/1000,1)+" km":fmt(s.diam,0)+" m")+"</td><td>"+
+   fmt(c.dv,2)+"</td><td>"+money(c.value)+"</td>";
+  tr.addEventListener("click",function(){applySample(s.name);});
+  tb.appendChild(tr);
+ });
+ sel.addEventListener("change",function(){if(sel.value)applySample(sel.value);});
+ document.querySelectorAll("#typeSeg button").forEach(function(b){
+  b.addEventListener("click",function(){state.type=b.dataset.type;
+   state.price=TYPES[state.type].price;markCustom();syncControls();render();});});
+ document.querySelectorAll("#aeroSeg button").forEach(function(b){
+  b.addEventListener("click",function(){state.aerobrake=b.dataset.aero==="1";
+   syncControls();render();});});
+ function bind(id,fn){$(id).addEventListener("input",function(){fn(parseFloat($(id).value));render();});}
+ bind("diam",function(v){state.diam=Math.pow(10,v);markCustom();});
+ bind("a",function(v){state.a=v;markCustom();});
+ bind("e",function(v){state.e=v;markCustom();});
+ bind("i",function(v){state.i=v;markCustom();});
+ bind("dry",function(v){state.dry=v;});
+ bind("isp",function(v){state.isp=v;});
+ bind("cargoCap",function(v){state.cargoCap=Math.pow(10,v);});
+ bind("rate",function(v){state.rate=v;});
+ bind("days",function(v){state.days=v;});
+ bind("launch",function(v){state.launchPerKg=Math.pow(10,v);});
+ bind("price",function(v){state.price=Math.pow(10,v);});
+ bind("eff",function(v){state.eff=v;});
+ bind("ops",function(v){state.opsCost=v*1e6;});
+ bind("disc",function(v){state.discount=v;});
+ $("chart").addEventListener("click",function(ev){
+  var cv=$("chart"),rect=cv.getBoundingClientRect();
+  var mx=(ev.clientX-rect.left)*cv.width/rect.width,my=(ev.clientY-rect.top)*cv.height/rect.height;
+  var best=null,bd=1e9;
+  chartPts.forEach(function(p){var d=(p.px-mx)*(p.px-mx)+(p.py-my)*(p.py-my);
+   if(d<bd){bd=d;best=p;}});
+  if(best&&bd<3600)applySample(best.name);
+ });
+ syncControls();render();
+}
+init();
+
+window.__app={state:state,TYPES:TYPES,SAMPLES:SAMPLES,
+ V_LEO:V_LEO,V_ESC:V_ESC,classify:classify,hohmann:hohmann,
+ departureDv:departureDv,missionDv:missionDv,asteroidMass:asteroidMass,
+ massRatio:massRatio,rocketMasses:rocketMasses,roiCalc:roiCalc,
+ sampleCalc:sampleCalc,currentCalc:currentCalc,applySample:applySample,render:render};
+</script>
+</body>
+</html>
